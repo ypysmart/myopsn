@@ -36,7 +36,8 @@ func CreateContainer(instance *model.Instance) error {
 
 		hostConfig := &container.HostConfig{
 			Privileged:  true,
-			NetworkMode: "none",
+			//NetworkMode: "none",
+			NetworkMode: "bridge",    // <--- 改为 bridge 模式
 			Binds: []string{
 				fmt.Sprintf("%s:%s", dir.MountShareData, "/share"),
 			},
@@ -82,6 +83,17 @@ func StartContainer(instance *model.Instance) (int, error) {
 	if err != nil {
 		return pid, fmt.Errorf("start container %s error: %s", containerID, err.Error())
 	}
+
+	// ==================== 【核心修复：注入管理网络】 ====================
+	// 在容器成功 Start 之后，强行将其接入 Docker 默认的 bridge 网络
+	// 这样容器就拥有了 eth0 网卡，可以与宿主机的 ONOS 通信了
+	errNet := utils.DockerClient.NetworkConnect(context.Background(), "bridge", containerID, nil)
+	if errNet != nil {
+		logrus.Warnf("Connect container %s to management network error: %s", containerID, errNet.Error())
+	} else {
+		logrus.Infof("Successfully connected %s to management network", containerID)
+	}
+	// ====================================================================
 
 	err = utils.DoWithRetry(func() error {
 		info, err := utils.DockerClient.ContainerInspect(context.Background(), containerID)
